@@ -69,6 +69,10 @@ dependencies:
   geolocator: ^14.0.2
   http: ^1.6.0
 
+  # Carte (suivi GPS livreur en temps réel)
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

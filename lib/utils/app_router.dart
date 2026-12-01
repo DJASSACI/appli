@@ -25,6 +25,7 @@ import '../screens/my_orders_screen.dart';
 import '../screens/my_seller_orders_screen.dart';
 import '../screens/order_detail_screen.dart';
 import '../screens/admin_dashboard_screen.dart';
+import '../screens/admin_livreur_applications_screen.dart';
 import '../screens/seller_detail_screen.dart';
 import '../models/order.dart';
 import '../providers/cart_provider.dart';
@@ -36,6 +37,13 @@ import '../screens/privacy_policy_screen.dart';
 import '../screens/followers_screen.dart';
 import '../screens/following_screen.dart';
 import '../screens/certification_info_form_screen.dart';
+import '../screens/livreur_registration_screen.dart';
+import '../screens/seller_livraisons_screen.dart';
+import '../screens/create_livraison_screen.dart';
+import '../screens/seller_livraison_detail_screen.dart';
+import '../screens/livreur_missions_screen.dart';
+import '../screens/livreur_history_screen.dart';
+import '../screens/livraison_detail_screen.dart';
 import '../screens/certified_list_screen.dart';
 import '../screens/admin_promotion_form_screen.dart';
 import '../screens/admin_orders_screen.dart';
@@ -45,6 +53,7 @@ import '../screens/admin_products_screen.dart';
 import '../screens/admin_audit_log_screen.dart';
 import '../screens/admin_team_purchases_screen.dart';
 import '../screens/admin_savings_plans_screen.dart';
+import '../screens/admin_livraisons_screen.dart';
 import '../screens/my_team_purchases_screen.dart';
 import '../screens/my_savings_plans_screen.dart';
 import '../screens/promotion_screen.dart';
@@ -118,6 +127,10 @@ GoRoute(
       builder: (context, state) => const SellScreen(),
     ),
     GoRoute(
+      path: '/seller/livraisons',
+      builder: (context, state) => const SellerLivraisonsScreen(),
+    ),
+    GoRoute(
       path: '/seller/:name',
       builder: (context, state) {
         final name = state.pathParameters['name']!;
@@ -166,8 +179,46 @@ GoRoute(
       },
     ),
     GoRoute(
+      path: '/livraison/create',
+      builder: (context, state) {
+        final extra = state.extra;
+        // Sans extra (ou format inattendu) -> comportement actuel, livraison indépendante.
+        if (extra is! Map) return const CreateLivraisonScreen();
+        final latRaw = extra['deliveryLatitude'];
+        final lonRaw = extra['deliveryLongitude'];
+        return CreateLivraisonScreen(
+          initialOrderId: extra['orderId']?.toString(),
+          initialBuyerName: extra['buyerName']?.toString(),
+          initialBuyerPhone: extra['buyerPhone']?.toString(),
+          initialCommune: extra['commune']?.toString(),
+          initialQuartier: extra['quartier']?.toString(),
+          initialDeliveryLat: latRaw is num ? latRaw.toDouble() : null,
+          initialDeliveryLon: lonRaw is num ? lonRaw.toDouble() : null,
+          initialPackageDescription: extra['packageDescription']?.toString(),
+          initialReturnTo: extra['returnTo']?.toString(),
+        );
+      },
+    ),
+    GoRoute(
+      path: '/livraison/create',
+      builder: (context, state) => const CreateLivraisonScreen(),
+    ),
+    GoRoute(
+      path: '/livraison/:id',
+      builder: (context, state) =>
+          LivraisonDetailScreen(id: state.pathParameters['id']!),
+    ),
+    GoRoute(
+      path: '/seller/livraison/:id',
+      builder: (context, state) => SellerLivraisonDetailScreen(id: state.pathParameters['id']!),
+    ),
+    GoRoute(
       path: '/admin-dashboard',
       builder: (context, state) => const AdminDashboardScreen(),
+    ),
+    GoRoute(
+      path: '/admin/livreur-applications',
+      builder: (context, state) => const AdminLivreurApplicationsScreen(),
     ),
     GoRoute(
       path: '/admin/certification-info-form',
@@ -176,6 +227,18 @@ GoRoute(
     GoRoute(
       path: '/certification-info-form',
       builder: (context, state) => const CertificationInfoFormScreen(),
+    ),
+    GoRoute(
+      path: '/livreur/missions',
+      builder: (context, state) => const LivreurMissionsScreen(),
+    ),
+    GoRoute(
+      path: '/livreur/history',
+      builder: (context, state) => const LivreurHistoryScreen(),
+    ),
+    GoRoute(
+      path: '/livreur-registration',
+      builder: (context, state) => const LivreurRegistrationScreen(),
     ),
     GoRoute(
       path: '/admin/certified-list',
@@ -212,6 +275,10 @@ GoRoute(
     GoRoute(
       path: '/admin/savings-plans',
       builder: (context, state) => const AdminSavingsPlansScreen(),
+    ),
+    GoRoute(
+      path: '/admin/livraisons',
+      builder: (context, state) => const AdminLivraisonsScreen(),
     ),
     GoRoute(
       path: '/my-team-purchases',

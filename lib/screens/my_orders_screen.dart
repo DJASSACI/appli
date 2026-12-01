@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/orders_provider.dart';
@@ -6,6 +7,7 @@ import '../services/api_service.dart';
 import '../services/notification_service.dart';
 import '../models/order.dart';
 import '../models/product.dart';
+import '../utils/constants.dart';
 import 'package:go_router/go_router.dart';
 import '../widgets/back_arrow.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -26,15 +28,98 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
   static const Color _textMuted = Color(0xFF777777);
   static const Color _borderSoft = Color(0xFFEAE6E1);
 
+  // Détection promotionnelle (cohérente Phase 2/backend) : id ? promotions && ? products.
+  Set<String> _promotionIds = {};
+  Set<String> _productIds = {};
+  // orderId -> livraisonId (null = aucune livraison). Clé absente = non encore résolu.
+  final Map<String, String?> _livraisonByOrder = {};
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
       await authProvider.loadCurrentUser();
-      Provider.of<OrdersProvider>(context, listen: false).fetchMyOrders();
+      final ordersProvider = Provider.of<OrdersProvider>(context, listen: false);
+      await ordersProvider.fetchMyOrders();
+      await _loadCatalog();
+      await _resolveLivraisons(ordersProvider.orders);
       // Marquer les notifications de commandes comme lues Ã  l'ouverture de la page
       await NotificationService().markAllOrderRead();
+    });
+  }
+
+  Future<void> _loadCatalog() async {
+    try {
+      final api = ApiService.instance;
+      final promoIds = <String>{};
+      final prodIds = <String>{};
+      final promos = await api.get('/api/promotions');
+      if (promos.statusCode == 200 && promos.data is List) {
+        for (final p in (promos.data as List)) {
+          if (p is Map && p['id'] != null) promoIds.add(p['id'].toString());
+        }
+      }
+      final products = await api.get(endpointProducts);
+      if (products.statusCode == 200 && products.data is List) {
+        for (final p in (products.data as List)) {
+          if (p is Map && p['id'] != null) prodIds.add(p['id'].toString());
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _promotionIds = promoIds;
+        _productIds = prodIds;
+      });
+    } catch (_) {
+      // Catalogue indisponible : aucune commande ne sera traitée comme promotionnelle.
+    }
+  }
+
+  bool _isPromotionOrder(Order order) {
+    if (_promotionIds.isEmpty) return false;
+    for (final art in order.articles) {
+      if (art is Map) {
+        final product = art['product'];
+        final rawId = art['id'] ?? (product is Map ? product['id'] : null);
+        final aid = rawId?.toString();
+        if (aid != null &&
+            _promotionIds.contains(aid) &&
+            !_productIds.contains(aid)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  Future<void> _resolveLivraisons(List<Order> orders) async {
+    final api = ApiService.instance;
+    final resolved = <String, String?>{};
+    for (final o in orders) {
+      if (!_isPromotionOrder(o)) continue;
+      try {
+        final r = await api.getLivraisonByOrder(o.id);
+        final data = r.data;
+        final livraison = (data is Map) ? data['livraison'] : null;
+        resolved[o.id.toString()] =
+            (livraison is Map && livraison['id'] != null) ? livraison['id'].toString() : null;
+      } on DioException catch (e) {
+        // 404 (pas de livraison) / 403 / 401 -> aucune livraison affichable.
+        final code = e.response?.statusCode;
+        resolved[o.id.toString()] = null;
+        if (code != 404 && code != 403 && code != 401) {
+          // Autre erreur: on marque tout de même non résolu côté UI (null).
+        }
+      } catch (_) {
+        resolved[o.id.toString()] = null;
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _livraisonByOrder
+        ..clear()
+        ..addAll(resolved);
     });
   }
 
@@ -470,6 +555,52 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
                         ),
                       );
                     }).toList(),
+                    if (_isPromotionOrder(order)) ...[
+                      (() {
+                        final livId = _livraisonByOrder[order.id.toString()];
+                        if (livId != null && livId.isNotEmpty) {
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: ElevatedButton.icon(
+                              onPressed: () => context.push('/livraison/$livId'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: _orangePrimary,
+                                foregroundColor: _white,
+                                elevation: 0,
+                                minimumSize: const Size(double.infinity, 48),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                              icon: const Icon(Icons.local_shipping_rounded),
+                              label: const Text('Suivre ma livraison', style: TextStyle(fontWeight: FontWeight.w600)),
+                            ),
+                          );
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+                            decoration: BoxDecoration(
+                              color: _offWhite,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: _borderSoft),
+                            ),
+                            child: Row(
+                              children: const [
+                                Icon(Icons.hourglass_empty, color: _textMuted, size: 20),
+                                SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Livraison en préparation',
+                                    style: TextStyle(color: _textMuted, fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      })(),
+                    ],
                     if (showCoordinateButton)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),

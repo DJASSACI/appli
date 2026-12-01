@@ -13,6 +13,7 @@ class User {
   final String? avatarUrl;
   final bool? mustChangePassword;
   final bool? suspended;
+  final bool? isLivreur;
 
   const User({
     required this.id,
@@ -29,6 +30,7 @@ class User {
     this.avatarUrl,
     this.mustChangePassword,
     this.suspended,
+    this.isLivreur,
   });
 
   factory User.fromJson(Map<String, dynamic> json) {
@@ -47,6 +49,7 @@ class User {
       avatarUrl: json['avatarUrl'] ?? json['avatar_url'],
       mustChangePassword: json['mustChangePassword'] == true,
       suspended: json['suspended'] == true,
+      isLivreur: json['isLivreur'] == true || json['is_livreur'] == true,
     );
   }
 

@@ -291,6 +291,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                   ),
                                 ),
                                 GestureDetector(
+                                  onTap: () => context.push('/admin/livreur-applications'),
+                                  child: _StatCard(
+                                    title: 'Demandes de livraison',
+                                    subtitle: 'Gestion des candidatures livreurs',
+                                    value: '',
+                                    icon: Icons.delivery_dining,
+                                    color: Colors.teal,
+                                  ),
+                                ),
+                                GestureDetector(
                                   onTap: () => context.push('/admin/orders'),
                                   child: _StatCard(
                                     title: 'Toutes les commandes',
@@ -340,6 +350,16 @@ GestureDetector(
                                     value: '',
                                     icon: Icons.savings,
                                     color: Colors.teal,
+                                  ),
+                                ),
+                                GestureDetector(
+                                  onTap: () => context.push('/admin/livraisons'),
+                                  child: _StatCard(
+                                    title: 'Gestion des livraisons',
+                                    subtitle: 'Superviser et suivre les livraisons',
+                                    value: '',
+                                    icon: Icons.local_shipping,
+                                    color: Colors.orange,
                                   ),
                                 ),
                                 GestureDetector(

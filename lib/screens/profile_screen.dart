@@ -46,16 +46,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (_triedRestoreOnce) return;
       _triedRestoreOnce = true;
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      if (authProvider.user != null) {
-        await _loadFollowCounts(authProvider.user!.id);
-        _loadMyShortcuts(authProvider.user!.id);
-        return;
-      }
-      await authProvider.loadCurrentUser();
-      if (authProvider.user != null) {
-        await _loadFollowCounts(authProvider.user!.id);
-        _loadMyShortcuts(authProvider.user!.id);
-      }
+       if (authProvider.user != null) {
+         await _loadFollowCounts(authProvider.user!.id);
+         _loadMyShortcuts(authProvider.user!.id);
+         if (authProvider.user?.isLivreur != true) {
+           try { await ApiService.instance.get('/api/livreurs/my-application'); await authProvider.loadCurrentUser(); } catch (_) {}
+         }
+         return;
+       }
+       await authProvider.loadCurrentUser();
+       if (authProvider.user != null) {
+         await _loadFollowCounts(authProvider.user!.id);
+         _loadMyShortcuts(authProvider.user!.id);
+         if (authProvider.user?.isLivreur != true) {
+           try { await ApiService.instance.get('/api/livreurs/my-application'); await authProvider.loadCurrentUser(); } catch (_) {}
+         }
+       }
     });
   }
 
@@ -739,6 +745,56 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
               ),
+              const SizedBox(height: 10),
+               if (user?.isLivreur == true)
+                 ElevatedButton.icon(
+                   onPressed: () => context.go('/livreur/missions'),
+                   icon: const Icon(Icons.delivery_dining),
+                   label: const Text('Accéder à mon espace livreur'),
+                   style: ElevatedButton.styleFrom(
+                     backgroundColor: _orangePrimary,
+                     foregroundColor: _white,
+                     elevation: 0,
+                     minimumSize: const Size(double.infinity, 48),
+                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                   ),
+                 )
+               else
+                 ElevatedButton.icon(
+                   onPressed: () => context.go('/livreur-registration'),
+                   icon: const Icon(Icons.delivery_dining),
+                   label: const Text('Devenir livreur'),
+                   style: ElevatedButton.styleFrom(
+                     backgroundColor: _white,
+                     foregroundColor: _orangePrimary,
+                     elevation: 0,
+                     minimumSize: const Size(double.infinity, 48),
+                     side: const BorderSide(color: _orangePrimary),
+                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                   ),
+                 ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: _white, borderRadius: BorderRadius.circular(12), border: Border.all(color: _borderSoft)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('DJASSACI Livraison', style: TextStyle(fontWeight: FontWeight.bold, color: _orangePrimary)),
+                    const SizedBox(height: 4),
+                    const Text('Faites livrer vos produits à vos clients grâce à nos livreurs partenaires.', style: TextStyle(color: _textMuted, fontSize: 12)),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(child: ElevatedButton.icon(onPressed: () => context.go('/seller/livraisons'), icon: const Icon(Icons.local_shipping), label: const Text('Mes livraisons'), style: ElevatedButton.styleFrom(backgroundColor: _white, foregroundColor: _orangePrimary, side: const BorderSide(color: _orangePrimary)))),
+                        const SizedBox(width: 8),
+                        Expanded(child: ElevatedButton.icon(onPressed: () => context.go('/livraison/create'), icon: const Icon(Icons.add_box), label: const Text('Créer'), style: ElevatedButton.styleFrom(backgroundColor: _orangePrimary, foregroundColor: _white))),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
               if (user.role == 'admin') ...[
                 const SizedBox(height: 10),
                 ElevatedButton.icon(

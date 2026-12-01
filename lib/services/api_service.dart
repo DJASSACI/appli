@@ -273,6 +273,10 @@ static Future<Response> createOrder(Map<String, dynamic> data) async {
     return await _dio.get('/api/admin/savings');
   }
 
+  Future<Response> getAdminLivraisons() async {
+    return await _dio.get('/api/admin/livraisons');
+  }
+
   // ===== Utilisateur connecté (lecture seule, filtré par req.user.id backend) =====
   Future<Response> getMyTeamPurchases() async {
     return await _dio.get('/api/my/teams');
@@ -309,5 +313,66 @@ static Future<Response> createOrder(Map<String, dynamic> data) async {
   // DELETE /api/notifications/:id — Supprimer
   Future<Response> deleteNotification(int notificationId) async {
     return await _dio.delete('/api/notifications/$notificationId');
+  }
+  Future<Response> getLivreurApplication() async {
+    return await _dio.get('/api/livreurs/my-application');
+  }
+
+  Future<Response> setLivreurAvailability(bool available) async {
+    return await _dio.put('/api/livreurs/availability', data: {'available': available});
+  }
+
+  Future<Response> updateLivreurLocation(double latitude, double longitude, {String? livraisonId, double? accuracy, String? recordedAt}) async {
+    return await _dio.put('/api/livreurs/location', data: {
+      'latitude': latitude,
+      'longitude': longitude,
+      if (livraisonId != null && livraisonId.isNotEmpty) 'livraisonId': livraisonId,
+      if (accuracy != null) 'accuracy': accuracy,
+      if (recordedAt != null && recordedAt.isNotEmpty) 'recordedAt': recordedAt,
+    });
+  }
+
+  Future<Response> getLivraisonLocation(dynamic id) async {
+    return await _dio.get('/api/livraisons/$id/location');
+  }
+
+  Future<Response> getLivreurMissions() async {
+    return await _dio.get('/api/livreurs/missions');
+  }
+
+  Future<Response> getLivreurHistory() async {
+    return await _dio.get('/api/livreurs/my-history');
+  }
+
+  Future<Response> acceptLivraison(dynamic id) async {
+    return await _dio.post('/api/livreurs/missions/$id/accept');
+  }
+
+  Future<Response> getLivraisonDetail(dynamic id) async {
+    return await _dio.get('/api/livraisons/$id');
+  }
+
+  /// Récupère la livraison associée à une commande (suivi acheteur promotionnel).
+  /// 404 = aucune livraison (ou commande introuvable), 403 = non propriétaire, 401 = non authentifié.
+  Future<Response> getLivraisonByOrder(dynamic orderId) async {
+    return await _dio.get('/api/livraisons/by-order/$orderId');
+  }
+
+  Future<Response> createLivraison(Map<String, dynamic> data) async {
+    return await _dio.post('/api/livraisons', data: data);
+  }
+
+  Future<Response> getMyLivraisons() async {
+    return await _dio.get('/api/livraisons/my');
+  }
+
+  Future<Response> getSellerConfirmationCode(dynamic id) async {
+    return await _dio.get('/api/livraisons/$id/confirmation-code');
+  }
+
+  /// Code de confirmation automatique pour l'acheteur d'une commande Promotion.
+  /// 200 = code renvoyé, 403 = non propriétaire, 404 = pas de commande/promo, 400 = expiré/utilisé/bloqué.
+  Future<Response> getBuyerConfirmationCode(dynamic livraisonId) async {
+    return await _dio.get('/api/livraisons/$livraisonId/buyer-confirmation-code');
   }
 }
