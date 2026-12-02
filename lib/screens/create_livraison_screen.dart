@@ -76,9 +76,9 @@ class _CreateLivraisonScreenState extends State<CreateLivraisonScreen> {
 
   String _vehicleType = 'moto';
   static const Map<String, Map<String, num>> _vehicleRates = {
-    'moto': {'min': 500, 'perKm': 500},
-    'voiture': {'min': 1000, 'perKm': 1000},
-    'velo': {'min': 300, 'perKm': 300},
+    'moto': {'base': 1000, 'includedKm': 3, 'perKm': 200},
+    'voiture': {'base': 3500, 'includedKm': 3, 'perKm': 300},
+    'velo': {'base': 500, 'includedKm': 2, 'perKm': 100},
   };
   static const Map<String, String> _vehicleLabels = {
     'moto': 'Moto',
@@ -112,9 +112,10 @@ class _CreateLivraisonScreenState extends State<CreateLivraisonScreen> {
     if (dist.isNaN || dist < 0) return null;
     final rate = _vehicleRates[_vehicleType]!;
     final perKm = rate['perKm']!;
-    final min = rate['min']!;
-    final raw = (dist * perKm).round();
-    return raw < min ? min.toInt() : raw;
+    final base = rate['base']!;
+    final includedKm = rate['includedKm']!;
+    if (dist <= includedKm) return base.toInt();
+    return (base + (dist - includedKm) * perKm).round();
   }
 
   final _senderName = TextEditingController();

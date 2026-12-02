@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../models/livraison.dart';
 import '../services/api_service.dart';
+import '../services/livraison_location_socket.dart';
 
 IconData vehicleIconFor(String? type) {
   switch (type) {
@@ -411,14 +416,127 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
-class _LivraisonDetailAdmin extends StatelessWidget {
+class _LivraisonDetailAdmin extends StatefulWidget {
   final Livraison livraison;
   final Map<String, dynamic>? raw;
   const _LivraisonDetailAdmin({required this.livraison, required this.raw});
 
   @override
+  State<_LivraisonDetailAdmin> createState() => _LivraisonDetailAdminState();
+}
+
+class _LivraisonDetailAdminState extends State<_LivraisonDetailAdmin> {
+  final LivraisonLocationSocket _locSocket = LivraisonLocationSocket();
+  late Livraison _livraison;
+  Map<String, dynamic>? _raw;
+  double? _liveLat;
+  double? _liveLon;
+  String? _liveRecordedAt;
+  num? _liveAccuracy;
+  bool _locConnected = false;
+  bool _refreshing = false;
+  Timer? _freshnessTicker;
+
+  @override
+  void initState() {
+    super.initState();
+    _livraison = widget.livraison;
+    _raw = widget.raw;
+    final l = _livraison;
+    _liveLat = l.livreurLatitude;
+    _liveLon = l.livreurLongitude;
+    _liveRecordedAt = l.livreurRecordedAt;
+    _initLocation();
+    _freshnessTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final terminal = _livraison.status == 'livree' || _livraison.status == 'annulee';
+      if (_liveRecordedAt != null && !terminal) setState(() {});
+    });
+  }
+
+  Future<void> _initLocation() async {
+    _locSocket.onConnected = () { if (mounted) setState(() => _locConnected = true); };
+    _locSocket.onDisconnected = () { if (mounted) setState(() => _locConnected = false); };
+    _locSocket.onLocation = (u) {
+      if (!mounted) return;
+      setState(() {
+        _liveLat = u.latitude;
+        _liveLon = u.longitude;
+        _liveRecordedAt = u.recordedAt;
+        _liveAccuracy = u.accuracy;
+      });
+    };
+    try {
+      await _locSocket.connect(_livraison.id);
+    } catch (_) {
+      if (mounted) setState(() => _locConnected = false);
+    }
+    await _refreshLocation();
+  }
+
+  // Recharge TOUTES les informations (statut, livreur, parties, frais,
+  // historique) via GET /api/livraisons/:id, puis la derniere position GPS.
+  Future<void> _refreshAll() async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    try {
+      final r = await ApiService.instance.getLivraisonDetail(_livraison.id);
+      if (!mounted) return;
+      if (r.statusCode == 200 && r.data is Map && r.data['livraison'] is Map) {
+        final data = Map<String, dynamic>.from(r.data['livraison'] as Map);
+        final fresh = Livraison.fromJson(data);
+        setState(() {
+          _raw = data;
+          _livraison = fresh;
+          if (_liveLat == null && fresh.livreurLatitude != null && fresh.livreurLongitude != null) {
+            _liveLat = fresh.livreurLatitude;
+            _liveLon = fresh.livreurLongitude;
+            _liveRecordedAt ??= fresh.livreurRecordedAt;
+          }
+        });
+      }
+    } catch (_) {
+      // Conserver l'etat courant en cas d'echec.
+    } finally {
+      await _refreshLocation();
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  Future<void> _refreshLocation() async {
+    try {
+      final r = await ApiService.instance.getLivraisonLocation(_livraison.id);
+      if (!mounted) return;
+      if (r.statusCode == 200 && r.data is Map && r.data['location'] is Map) {
+        final loc = Map<String, dynamic>.from(r.data['location'] as Map);
+        final lat = (loc['latitude'] as num?)?.toDouble();
+        final lon = (loc['longitude'] as num?)?.toDouble();
+        if (lat != null && lon != null) {
+          setState(() {
+            _liveLat = lat;
+            _liveLon = lon;
+            _liveRecordedAt ??= loc['recordedAt']?.toString();
+            _liveAccuracy = loc['accuracy'] is num ? loc['accuracy'] as num : _liveAccuracy;
+          });
+        }
+      }
+    } catch (_) {
+      // Conserver la dernière position connue en cas d'échec réseau.
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _freshnessTicker?.cancel();
+    _locSocket.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final l = livraison;
+    final l = _livraison;
     final created = _formatDate(l.createdAt);
     final assigned = _formatDate(l.assignedAt);
     return Scaffold(
@@ -429,53 +547,66 @@ class _LivraisonDetailAdmin extends StatelessWidget {
         elevation: 0,
         title: const Text('Détail livraison', style: TextStyle(fontWeight: FontWeight.w700)),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _Section(title: 'Expéditeur', children: [
-            _Row(label: 'Nom', value: l.sellerName),
-            _Row(label: 'Téléphone', value: l.sellerPhone),
-          ]),
-          const SizedBox(height: 12),
-          _Section(title: 'Destinataire', children: [
-            _Row(label: 'Nom', value: l.buyerName),
-            _Row(label: 'Téléphone', value: l.buyerPhone),
-          ]),
-          const SizedBox(height: 12),
-          _Section(title: 'Livraison', children: [
-            _Row(label: 'Identifiant', value: l.id),
-            _Row(label: 'Véhicule', value: vehicleLabelFor(l.vehicleType)),
-            _Row(label: 'Récupération', value: l.pickupAddress),
-            _Row(label: 'Destination', value: l.deliveryAddress),
-            _Row(label: 'Description colis', value: l.packageDescription),
-            _Row(label: 'Distance', value: l.distance != null ? '${l.distance}' : null),
-            _Row(label: 'Frais', value: l.deliveryFee != null ? '${l.deliveryFee} FCFA' : null),
-            _Row(label: 'Statut', value: _statusLabel(l.status)),
-            _Row(label: 'Date de création', value: created),
-          ]),
-          const SizedBox(height: 12),
-          if (l.assignedLivreurId != null) ...[
-            _Section(title: 'Livreur', children: [
-              _Row(label: 'Nom', value: l.livreurNom),
-              _Row(label: 'Téléphone', value: l.livreurPhone),
-              _Row(label: "Date d'attribution", value: assigned),
-              if ((l.livreurPhone ?? '').isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: ElevatedButton.icon(
-                    onPressed: () => launchUrl(Uri.parse('tel:${l.livreurPhone}')),
-                    style: ElevatedButton.styleFrom(backgroundColor: _kOrange, foregroundColor: _kWhite, minimumSize: const Size(double.infinity, 46)),
-                    icon: const Icon(Icons.call),
-                    label: const Text('Appeler le livreur'),
-                  ),
-                ),
+      body: RefreshIndicator(
+        color: _kOrange,
+        onRefresh: _refreshAll,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            _Section(title: 'Expéditeur', children: [
+              _Row(label: 'Nom', value: l.sellerName),
+              _Row(label: 'Téléphone', value: l.sellerPhone),
             ]),
             const SizedBox(height: 12),
+            _Section(title: 'Destinataire', children: [
+              _Row(label: 'Nom', value: l.buyerName),
+              _Row(label: 'Téléphone', value: l.buyerPhone),
+            ]),
+            const SizedBox(height: 12),
+            _Section(title: 'Livraison', children: [
+              _Row(label: 'Identifiant', value: l.id),
+              _Row(label: 'Véhicule', value: vehicleLabelFor(l.vehicleType)),
+              _Row(label: 'Récupération', value: l.pickupAddress),
+              _Row(label: 'Destination', value: l.deliveryAddress),
+              _Row(label: 'Description colis', value: l.packageDescription),
+              _Row(label: 'Distance', value: l.distance != null ? '${l.distance}' : null),
+              _Row(label: 'Frais', value: l.deliveryFee != null ? '${l.deliveryFee} FCFA' : null),
+              _Row(label: 'Statut', value: _statusLabel(l.status)),
+              _Row(label: 'Date de création', value: created),
+            ]),
+            const SizedBox(height: 12),
+            if (l.assignedLivreurId != null) ...[
+              _Section(title: 'Livreur', children: [
+                _Row(label: 'Nom', value: l.livreurNom),
+                _Row(label: 'Téléphone', value: l.livreurPhone),
+                _Row(label: "Date d'attribution", value: assigned),
+                if ((l.livreurPhone ?? '').isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: ElevatedButton.icon(
+                      onPressed: () => launchUrl(Uri.parse('tel:${l.livreurPhone}')),
+                      style: ElevatedButton.styleFrom(backgroundColor: _kOrange, foregroundColor: _kWhite, minimumSize: const Size(double.infinity, 46)),
+                      icon: const Icon(Icons.call),
+                      label: const Text('Appeler le livreur'),
+                    ),
+                  ),
+              ]),
+              const SizedBox(height: 12),
+            ],
+            _AdminMapCard(
+              livraison: l,
+              liveLat: _liveLat,
+              liveLon: _liveLon,
+              recordedAt: _liveRecordedAt,
+              accuracy: _liveAccuracy,
+              connected: _locConnected,
+            ),
+            const SizedBox(height: 12),
+            _Timeline(status: l.status),
+            const SizedBox(height: 12),
+            _History(raw: _raw),
           ],
-          _Timeline(status: l.status),
-          const SizedBox(height: 12),
-          _History(raw: raw),
-        ],
+        ),
       ),
     );
   }
@@ -621,19 +752,203 @@ class _TimelineRow extends StatelessWidget {
   }
 }
 
+Duration? _positionAge(String? recordedAt, DateTime now) {
+  if (recordedAt == null || recordedAt.isEmpty) return null;
+  final dt = DateTime.tryParse(recordedAt);
+  if (dt == null) return null;
+  if (dt.isAfter(now)) return Duration.zero;
+  return now.difference(dt);
+}
+
+String _formatElapsed(Duration d) {
+  final s = d.inSeconds;
+  if (s < 60) return '$s s';
+  final m = d.inMinutes;
+  final rs = s % 60;
+  if (m < 60) return rs == 0 ? '$m min' : '$m min $rs s';
+  final h = d.inHours;
+  final rm = m % 60;
+  return rm == 0 ? '$h h' : '$h h $rm min';
+}
+
+class _AdminMapCard extends StatelessWidget {
+  final Livraison livraison;
+  final double? liveLat;
+  final double? liveLon;
+  final String? recordedAt;
+  final num? accuracy;
+  final bool connected;
+  const _AdminMapCard({
+    required this.livraison,
+    required this.liveLat,
+    required this.liveLon,
+    required this.recordedAt,
+    required this.accuracy,
+    required this.connected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l = livraison;
+    final hasPos = liveLat != null && liveLon != null;
+    final active = ['attribuee', 'recuperee', 'en_cours'].contains(l.status);
+    final terminal = l.status == 'livree' || l.status == 'annulee';
+
+    final now = DateTime.now();
+    final age = _positionAge(recordedAt, now);
+    final stale = hasPos && age != null && age.inSeconds > 60;
+
+    String stateLabel;
+    Color stateColor;
+    if (l.status == 'livree') {
+      stateLabel = 'Livraison terminée';
+      stateColor = const Color(0xFF2E7D32);
+    } else if (l.status == 'annulee') {
+      stateLabel = 'Livraison annulée';
+      stateColor = const Color(0xFFC62828);
+    } else if (!hasPos) {
+      stateLabel = 'En attente de position';
+      stateColor = Colors.grey;
+    } else if (stale) {
+      stateLabel = 'Position ancienne';
+      stateColor = Colors.grey;
+    } else {
+      stateLabel = 'Position du livreur disponible';
+      stateColor = _kOrange;
+    }
+
+    final markers = <Marker>[
+      if (l.pickupLatitude != null && l.pickupLongitude != null)
+        Marker(point: LatLng(l.pickupLatitude!, l.pickupLongitude!), width: 28, height: 28,
+          child: const Icon(Icons.inventory_2, color: Colors.blue, size: 28)),
+      if (l.deliveryLatitude != null && l.deliveryLongitude != null)
+        Marker(point: LatLng(l.deliveryLatitude!, l.deliveryLongitude!), width: 28, height: 28,
+          child: const Icon(Icons.flag, color: Colors.red, size: 28)),
+      if (hasPos)
+        Marker(point: LatLng(liveLat!, liveLon!), width: 32, height: 32,
+          child: Icon(Icons.local_shipping, color: stale ? Colors.grey : _kOrange, size: 32)),
+    ];
+
+    LatLng center;
+    if (hasPos) {
+      center = LatLng(liveLat!, liveLon!);
+    } else if (l.pickupLatitude != null && l.pickupLongitude != null) {
+      center = LatLng(l.pickupLatitude!, l.pickupLongitude!);
+    } else if (l.deliveryLatitude != null && l.deliveryLongitude != null) {
+      center = LatLng(l.deliveryLatitude!, l.deliveryLongitude!);
+    } else {
+      center = const LatLng(5.3600, -4.0083);
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: _kWhite, borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Icon(Icons.my_location, color: _kOrange, size: 20),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('Suivi GPS du livreur', style: TextStyle(fontWeight: FontWeight.bold, color: _kBlack))),
+            if (connected)
+              const Icon(Icons.wifi, color: Color(0xFF2E7D32), size: 16)
+            else
+              const Icon(Icons.wifi_off, color: Colors.grey, size: 16),
+          ]),
+          const SizedBox(height: 8),
+          Row(children: [
+            Icon(Icons.circle, size: 10, color: stateColor),
+            const SizedBox(width: 6),
+            Expanded(child: Text(stateLabel, style: TextStyle(color: stateColor, fontWeight: FontWeight.w600))),
+          ]),
+          if ((l.livreurNom ?? '').isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text('Livreur: ${l.livreurNom}', style: const TextStyle(color: _kBlack, fontSize: 12)),
+          ],
+          if (hasPos && recordedAt != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              stale
+                  ? 'Dernière position reçue à ${_formatDate(recordedAt) ?? recordedAt} (il y a ${_formatElapsed(age)})'
+                  : 'Dernière position reçue à ${_formatDate(recordedAt) ?? recordedAt}',
+              style: TextStyle(color: Colors.grey, fontSize: 12, fontWeight: stale ? FontWeight.w600 : FontWeight.w400),
+            ),
+          ],
+          if (hasPos && accuracy != null) ...[
+            const SizedBox(height: 2),
+            Text('Précision: ${accuracy!.toStringAsFixed(0)} m', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+          ],
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              height: 220,
+              child: FlutterMap(
+                options: MapOptions(initialCenter: center, initialZoom: 13, interactionOptions: InteractionOptions(flags: InteractiveFlag.none)),
+                children: [
+                  TileLayer(
+                    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    userAgentPackageName: 'ci.djassaci.app',
+                  ),
+                  if (markers.isNotEmpty) MarkerLayer(markers: markers),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerRight,
+            child: GestureDetector(
+              onTap: () => launchUrl(Uri.parse('https://www.openstreetmap.org/copyright')),
+              child: const Text('© OpenStreetMap contributors', style: TextStyle(color: Colors.grey, fontSize: 10)),
+            ),
+          ),
+          if (!hasPos && active) ...[
+            const SizedBox(height: 8),
+            const Text("La position du livreur n'est pas encore disponible.", style: TextStyle(color: Colors.grey, fontSize: 12)),
+          ],
+          if (terminal) ...[
+            const SizedBox(height: 8),
+            const Text('Suivi arrêté. Dernière position connue affichée.', style: TextStyle(color: Colors.grey, fontSize: 12)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _History extends StatelessWidget {
   final Map<String, dynamic>? raw;
   const _History({required this.raw});
 
   static const _actionLabels = {
     'created': 'Livraison créée',
-    'accepted': 'Livreur attribué',
+    'accepted': 'Mission acceptée',
+    'reassigned': 'Mission réattribuée',
+    'fee_proposed': 'Frais proposés par le livreur',
+    'fee_accepted': 'Frais acceptés par le vendeur',
+    'fee_rejected_wait_seller': 'Proposition refusée',
+    'fee_rejected': 'Proposition refusée',
+    'seller_fee_proposed': 'Frais proposés par le vendeur',
+    'seller_fee_accepted': 'Frais acceptés par le livreur',
+    'seller_fee_rejected_released': 'Mission libérée',
     'picked_up': 'Colis récupéré',
     'in_progress': 'Livraison en cours',
-    'delivered': 'Livraison terminée',
+    'unassigned_by_livreur': 'Mission libérée par le livreur',
     'cancelled': 'Livraison annulée',
-    'unassigned_by_livreur': 'Livreur désassigné',
+    'delivered': 'Livraison terminée',
   };
+
+  String _actor(Map e) {
+    final parts = <String>[];
+    final prevNom = e['previousLivreurNom']?.toString();
+    final newNom = e['newLivreurNom']?.toString();
+    if (prevNom != null && prevNom.isNotEmpty) parts.add('Ancien livreur: $prevNom');
+    if (newNom != null && newNom.isNotEmpty) parts.add('Nouveau livreur: $newNom');
+    final by = e['by']?.toString();
+    if (by != null && by.isNotEmpty && parts.isEmpty) parts.add('Acteur: $by');
+    return parts.join(' - ');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -651,9 +966,15 @@ class _History extends StatelessWidget {
           ...entries.map((e) {
             final action = e['action']?.toString() ?? '';
             final at = _formatDate(e['at']?.toString());
-            final by = e['by']?.toString();
-            final reason = e['reason']?.toString();
             final label = _actionLabels[action] ?? action;
+            final actor = _actor(e);
+            final amount = e['amount']?.toString();
+            final reason = e['reason']?.toString();
+            final details = <String>[
+              if (actor.isNotEmpty) actor,
+              if (amount != null && amount.isNotEmpty) 'Montant: $amount FCFA',
+              if (reason != null && reason.isNotEmpty) 'Motif: $reason',
+            ].join(' - ');
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Column(
@@ -667,13 +988,10 @@ class _History extends StatelessWidget {
                       if (at != null) Text(at, style: const TextStyle(color: Colors.grey, fontSize: 12)),
                     ],
                   ),
-                  if (by != null || (reason != null && reason.isNotEmpty))
+                  if (details.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(left: 16),
-                      child: Text(
-                        [if (by != null) 'Acteur: $by', if (reason != null && reason.isNotEmpty) 'Motif: $reason'].join(' - '),
-                        style: const TextStyle(color: Colors.grey, fontSize: 12),
-                      ),
+                      child: Text(details, style: const TextStyle(color: Colors.grey, fontSize: 12)),
                     ),
                 ],
               ),
