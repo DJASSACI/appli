@@ -33,6 +33,15 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
   Set<String> _productIds = {};
   // orderId -> livraisonId (null = aucune livraison). Clé absente = non encore résolu.
   final Map<String, String?> _livraisonByOrder = {};
+  String? _selectedStatusFilter;
+  static const List<Map<String, String?>> _statusFilters = [
+    {'label': 'Toutes', 'value': null},
+    {'label': 'En attente', 'value': 'en_attente'},
+    {'label': 'Payées', 'value': 'payée'},
+    {'label': 'Échouées', 'value': 'échouée'},
+    {'label': 'Livrées', 'value': 'livree'},
+    {'label': 'Livraison confirmée', 'value': 'livraison_confirmee'},
+  ];
 
   @override
   void initState() {
@@ -371,7 +380,12 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
             return const Center(child: CircularProgressIndicator(color: _orangePrimary));
           }
 
-          if (ordersProvider.orders.isEmpty) {
+          final allOrders = ordersProvider.orders;
+          final filteredOrders = _selectedStatusFilter == null
+              ? allOrders
+              : allOrders.where((o) => o.statut == _selectedStatusFilter).toList();
+
+          if (allOrders.isEmpty) {
             return Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -395,13 +409,54 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
             );
           }
 
-          return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            itemCount: ordersProvider.orders.length,
-            itemBuilder: (context, index) {
-              final order = ordersProvider.orders[index];
+          if (filteredOrders.isEmpty && _selectedStatusFilter != null) {
+            return Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: const [
+                  Icon(Icons.filter_list_off, size: 40, color: _textMuted),
+                  SizedBox(height: 12),
+                  Text('Aucune commande pour ce filtre', style: TextStyle(color: _textMuted, fontSize: 15)),
+                ],
+              ),
+            );
+          }
+
+          return Column(
+            children: [
+              SizedBox(
+                height: 46,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  itemCount: _statusFilters.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (context, i) {
+                    final f = _statusFilters[i];
+                    final value = f['value'];
+                    final count = value == null
+                        ? allOrders.length
+                        : allOrders.where((o) => o.statut == value).length;
+                    final selected = _selectedStatusFilter == value;
+                    return ChoiceChip(
+                      label: Text('${f['label']} ($count)'),
+                      selected: selected,
+                      selectedColor: _orangePrimary,
+                      backgroundColor: _white,
+                      labelStyle: TextStyle(color: selected ? _white : _textDark, fontWeight: FontWeight.w600),
+                      onSelected: (_) => setState(() => _selectedStatusFilter = value),
+                    );
+                  },
+                ),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                  itemCount: filteredOrders.length,
+                  itemBuilder: (context, index) {
+                    final order = filteredOrders[index];
               final hasDeliveryInfo = _hasDeliveryInfo(order);
-              final isPayee = order.statut == 'payÃ©e';
+              final isPayee = order.statut == 'payée';
               final showCoordinateButton = isPayee && !hasDeliveryInfo;
 
               return Container(
@@ -653,10 +708,13 @@ class _MyOrdersScreenState extends State<MyOrdersScreen> {
               ),
             );
           },
-        );
-      },
-      ),
-    );
+        ), // ListView.builder
+      ), // Expanded
+    ], // Column children
+  ); // Column
+  }, // builder
+  ), // Consumer
+); // Scaffold body? 
   }
 }
 

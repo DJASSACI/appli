@@ -27,6 +27,7 @@ class _TeamHubScreenState extends State<TeamHubScreen> {
   static const Color _borderSoft = Color(0xFFEAE6E1);
 
   final TextEditingController _codeController = TextEditingController();
+  final TextEditingController _teamNameController = TextEditingController();
   bool _isCreatingTeam = false;
   bool _isJoiningByCode = false;
   String? _codeError;
@@ -34,6 +35,7 @@ class _TeamHubScreenState extends State<TeamHubScreen> {
   @override
   void dispose() {
     _codeController.dispose();
+    _teamNameController.dispose();
     super.dispose();
   }
 
@@ -46,7 +48,7 @@ class _TeamHubScreenState extends State<TeamHubScreen> {
     }
     setState(() => _isCreatingTeam = true);
     try {
-      final response = await ApiService.instance.createTeam(widget.promotion.id);
+      final response = await ApiService.instance.createTeam(widget.promotion.id, teamName: _teamNameController.text.trim().isEmpty ? null : _teamNameController.text.trim());
       final team = TeamPurchase.fromApiResponse(response.data);
       if (team.teamId <= 0) {
         throw Exception('Réponse du serveur invalide (équipe non créée).');

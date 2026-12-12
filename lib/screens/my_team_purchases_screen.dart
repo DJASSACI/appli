@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+import '../providers/auth_provider.dart';
 import '../models/team_purchase.dart';
 import '../services/api_service.dart';
 import '../widgets/back_arrow.dart';
@@ -127,6 +129,38 @@ class _MyTeamPurchasesScreenState extends State<MyTeamPurchasesScreen> {
       onBackgroundImageError: (_, __) {},
       child: const SizedBox.shrink(),
     );
+  }
+
+  Future<void> _extendTeam(Map<String, dynamic> t) async {
+    final controller = TextEditingController(text: '15');
+    final days = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Prolonger mon équipe'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Jours supplémentaires'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, int.tryParse(controller.text.trim())),
+            child: const Text('Confirmer'),
+          ),
+        ],
+      ),
+    );
+    if (days == null || days <= 0) return;
+    try {
+      await ApiService.instance.extendTeam(t['teamId'], days);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Équipe prolongée')));
+      _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erreur: $e')));
+    }
   }
 
   void _openTeam(Map<String, dynamic> t) {
@@ -338,11 +372,24 @@ class _MyTeamPurchasesScreenState extends State<MyTeamPurchasesScreen> {
                                         ),
                                       );
                                     }),
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                                    child: Align(
-                                      alignment: Alignment.centerRight,
-                                      child: TextButton.icon(
+                                   if ((status?.toString() == 'expired') &&
+                                       (t['creatorId']?.toString() == Provider.of<AuthProvider>(context, listen: false).user?.id.toString()))
+                                     Padding(
+                                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                                       child: SizedBox(
+                                         width: double.infinity,
+                                         child: ElevatedButton(
+                                           onPressed: () => _extendTeam(t),
+                                           style: ElevatedButton.styleFrom(backgroundColor: _orangePrimary),
+                                           child: const Text('Prolonger mon équipe'),
+                                         ),
+                                       ),
+                                     ),
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                                      child: Align(
+                                        alignment: Alignment.centerRight,
+                                        child: TextButton.icon(
                                         onPressed: () => _openTeam(t),
                                         icon: const Icon(Icons.open_in_new),
                                         label: const Text('Voir le détail'),

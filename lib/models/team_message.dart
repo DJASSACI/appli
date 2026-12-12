@@ -4,14 +4,26 @@ class TeamMessage {
   final int id;
   final int teamId;
   final int senderId;
+  final String? senderPrenom;
+  final String? senderNom;
+  final String? senderAvatarUrl;
   final String message;
+  final String? imageUrl;
+  final String? imagePublicId;
+  final String? imageType;
   final DateTime createdAt;
 
   const TeamMessage({
     required this.id,
     required this.teamId,
     required this.senderId,
+    this.senderPrenom,
+    this.senderNom,
+    this.senderAvatarUrl,
     required this.message,
+    this.imageUrl,
+    this.imagePublicId,
+    this.imageType,
     required this.createdAt,
   });
 
@@ -40,7 +52,13 @@ class TeamMessage {
       id: _asInt(json['id']),
       teamId: _asInt(json['teamId']),
       senderId: _asInt(json['senderId']),
+      senderPrenom: (json['sender'] is Map) ? (json['sender']['prenom']?.toString()) : json['senderPrenom']?.toString(),
+      senderNom: (json['sender'] is Map) ? (json['sender']['nom']?.toString()) : json['senderNom']?.toString(),
+      senderAvatarUrl: (json['sender'] is Map) ? (json['sender']['avatarUrl']?.toString()) : json['senderAvatarUrl']?.toString(),
       message: (json['message'] ?? '').toString(),
+      imageUrl: json['imageUrl']?.toString(),
+      imagePublicId: json['imagePublicId']?.toString(),
+      imageType: json['imageType']?.toString(),
       createdAt: _asDateTime(json['createdAt']),
     );
   }

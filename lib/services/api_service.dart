@@ -195,13 +195,20 @@ static Future<Response> createOrder(Map<String, dynamic> data) async {
   // ===== Team purchase (achat en equipe) =====
   // Backend derives creatorId/participantId from JWT; do not send them.
 
-  Future<Response> createTeam(int promotionId) async {
-    return await _dio.post(
-      '/api/teams',
-      data: {
-        'promotionId': promotionId,
-      },
-    );
+  Future<Response> createTeam(int promotionId, {String? teamName}) async {
+    final data = <String, dynamic>{'promotionId': promotionId};
+    if (teamName != null && teamName.trim().isNotEmpty) {
+      data['teamName'] = teamName.trim();
+    }
+    return await _dio.post('/api/teams', data: data);
+  }
+
+  Future<Response> renameTeam(dynamic teamId, String teamName) async {
+    return await _dio.post('/api/teams/$teamId/rename', data: {'teamName': teamName});
+  }
+
+  Future<Response> removeTeamMember(dynamic teamId, dynamic userId) async {
+    return await _dio.delete('/api/teams/$teamId/members/$userId');
   }
 
   Future<Response> getTeam(dynamic teamId) async {
@@ -214,6 +221,13 @@ static Future<Response> createOrder(Map<String, dynamic> data) async {
 
   Future<Response> joinTeam(dynamic teamId) async {
     return await _dio.post('/api/teams/$teamId/join');
+  }
+
+  Future<Response> extendTeam(dynamic teamId, int additionalDays) async {
+    return await _dio.post(
+      '/api/teams/$teamId/extend',
+      data: {'additionalDays': additionalDays},
+    );
   }
 
   Future<Response> joinTeamByCode(String invitationCode) async {
@@ -239,11 +253,10 @@ static Future<Response> createOrder(Map<String, dynamic> data) async {
     return await _dio.get('/api/teams/$teamId/messages');
   }
 
-  Future<Response> sendTeamMessage(dynamic teamId, String message) async {
-    return await _dio.post(
-      '/api/teams/$teamId/messages',
-      data: {'message': message},
-    );
+  Future<Response> sendTeamMessage(dynamic teamId, String message, {String? imageUrl}) async {
+    final data = <String, dynamic>{'message': message};
+    if (imageUrl != null && imageUrl.isNotEmpty) data['imageUrl'] = imageUrl;
+    return await _dio.post('/api/teams/$teamId/messages', data: data);
   }
 
   // ===== "Acheter petit a petit" (promotion savings, additif) =====
@@ -342,6 +355,34 @@ static Future<Response> createOrder(Map<String, dynamic> data) async {
 
   Future<Response> getLivreurHistory() async {
     return await _dio.get('/api/livreurs/my-history');
+  }
+
+  Future<Response> getMyLivreurCommissions() async {
+    return await _dio.get('/api/livreurs/my-commissions');
+  }
+
+  Future<Response> payMyLivreurCommissions() async {
+    return await _dio.post('/api/livreurs/my-commissions/pay');
+  }
+
+  Future<Response> getAdminLivreurCommissions() async {
+    return await _dio.get('/api/admin/livreurs/commissions');
+  }
+
+  Future<Response> getAdminNotifications() async {
+    return await _dio.get('/api/admin/notifications');
+  }
+
+  Future<Response> getAdminNotificationsUnreadCount() async {
+    return await _dio.get('/api/admin/notifications/unread-count');
+  }
+
+  Future<Response> markAdminNotificationRead(dynamic id) async {
+    return await _dio.put('/api/admin/notifications/$id/read');
+  }
+
+  Future<Response> markAllAdminNotificationsRead() async {
+    return await _dio.put('/api/admin/notifications/read-all');
   }
 
   Future<Response> acceptLivraison(dynamic id) async {

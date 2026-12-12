@@ -34,6 +34,24 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   bool _certifyingUser = false;
   String? error;
+  int _adminUnreadCount = 0;
+
+  Future<void> _loadAdminUnreadCount() async {
+    try {
+      final response = await ApiService.instance.getAdminNotificationsUnreadCount();
+      final data = response.data;
+      final count = (data is Map) ? data['unreadCount'] : null;
+      if (!mounted) return;
+      setState(() {
+        _adminUnreadCount = count is num ? count.toInt() : int.tryParse(count?.toString() ?? '') ?? 0;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _openAdminNotifications() async {
+    await context.push('/admin/notifications');
+    _loadAdminUnreadCount();
+  }
 
   @override
   void initState() {
@@ -42,6 +60,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       loadStats();
       loadAdminOrders();
       loadAdminUsers();
+      _loadAdminUnreadCount();
     });
   }
 
@@ -171,6 +190,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         leading: const BackArrow(),
         title: const Text('Dashboard Admin'),
         actions: [
+          IconButton(
+            icon: Badge(
+              isLabelVisible: _adminUnreadCount > 0,
+              label: Text('$_adminUnreadCount', style: const TextStyle(fontSize: 9)),
+              child: const Icon(Icons.notifications_none),
+            ),
+            tooltip: 'Notifications administratives',
+            onPressed: _openAdminNotifications,
+          ),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: loadStats,
@@ -360,6 +388,16 @@ GestureDetector(
                                     value: '',
                                     icon: Icons.local_shipping,
                                     color: Colors.orange,
+                                  ),
+                                ),
+                                GestureDetector(
+                                  onTap: () => context.push('/admin/livreur-commissions'),
+                                  child: _StatCard(
+                                    title: 'Commissions livreurs',
+                                    subtitle: 'Superviser les commissions et règlements',
+                                    value: '',
+                                    icon: Icons.payments,
+                                    color: Colors.deepOrange,
                                   ),
                                 ),
                                 GestureDetector(

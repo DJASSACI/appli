@@ -81,6 +81,12 @@ class AppNotification {
     return v.toString();
   }
 
+  String? get livraisonId {
+    final v = data['livraisonId'];
+    if (v == null) return null;
+    return v.toString();
+  }
+
   String? get orderId {
     final v = data['orderId'];
     if (v == null) return null;
@@ -90,6 +96,7 @@ class AppNotification {
   String? get routeForData {
     if (teamId != null) return '/team/$teamId';
     if (planId != null) return '/savings/$planId';
+    if (livraisonId != null) return '/livraison/$livraisonId';
     if (orderId != null) return null;
     return null;
   }

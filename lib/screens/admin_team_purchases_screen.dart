@@ -13,6 +13,8 @@ class _AdminTeamPurchasesScreenState extends State<AdminTeamPurchasesScreen> {
   bool _isLoading = true;
   String? _error;
   List<Map<String, dynamic>> _items = [];
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
 
   @override
   void initState() {
@@ -38,6 +40,16 @@ class _AdminTeamPurchasesScreenState extends State<AdminTeamPurchasesScreen> {
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  List<Map<String, dynamic>> get _filteredItems {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return _items;
+    return _items.where((t) {
+      final name = (t['teamName']?.toString() ?? 'Equipe #${t['teamId']}').toLowerCase();
+      final id = t['teamId']?.toString().toLowerCase() ?? '';
+      return name.contains(q) || id.contains(q);
+    }).toList();
   }
 
   String _ts(dynamic v) => v == null ? '' : v.toString();
@@ -144,16 +156,16 @@ class _AdminTeamPurchasesScreenState extends State<AdminTeamPurchasesScreen> {
                     ],
                   ),
                 )
-              : _items.isEmpty
+              : _filteredItems.isEmpty
                   ? RefreshIndicator(
                       onRefresh: _load,
                       child: ListView(
                         physics: const AlwaysScrollableScrollPhysics(),
-                        children: const [
-                          SizedBox(height: 180),
-                          Icon(Icons.groups_outlined, size: 64, color: Colors.grey),
-                          SizedBox(height: 12),
-                          Center(child: Text('Aucun achat en équipe', style: TextStyle(fontSize: 16))),
+                        children: [
+                          const SizedBox(height: 180),
+                          const Icon(Icons.groups_outlined, size: 64, color: Colors.grey),
+                          const SizedBox(height: 12),
+                          Center(child: Text(_query.trim().isEmpty ? 'Aucun achat en Ã©quipe' : 'Aucune Ã©quipe ne correspond Ã  votre recherche.', style: const TextStyle(fontSize: 16))),
                         ],
                       ),
                     )
@@ -161,9 +173,22 @@ class _AdminTeamPurchasesScreenState extends State<AdminTeamPurchasesScreen> {
                       onRefresh: _load,
                       child: ListView.builder(
                         padding: const EdgeInsets.all(12),
-                        itemCount: _items.length,
+                        itemCount: _filteredItems.length + 1,
                         itemBuilder: (context, index) {
-                          final t = _items[index];
+                          if (index == 0) {
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: TextField(
+                                controller: _searchController,
+                                decoration: const InputDecoration(
+                                  hintText: 'Rechercher une équipe par son nom ou son ID...',
+                                  prefixIcon: Icon(Icons.search),
+                                ),
+                                onChanged: (v) => setState(() => _query = v),
+                              ),
+                            );
+                          }
+                          final t = _filteredItems[index - 1];
                           final parts = (t['participants'] is List)
                               ? (t['participants'] as List).whereType<Map>().toList()
                               : const [];
@@ -183,7 +208,7 @@ class _AdminTeamPurchasesScreenState extends State<AdminTeamPurchasesScreen> {
                                   const SizedBox(height: 4),
                                   Text('Créateur: ${t['creatorName'] ?? '—'}  •  Équipe #${t['teamId'] ?? '—'}'),
                                   Text('Collecté: ${_fmtAmount(t['collectedAmount'])} / ${_fmtAmount(t['targetAmount'])}  •  Reste: ${_fmtAmount(t['remainingAmount'])}'),
-                                  const SizedBox(height: 6),
+                                  Text('Nom: ${t['teamName'] ?? 'Equipe'} #${t['teamId']}'),
                                   LinearProgressIndicator(
                                     value: _progress(t['progressPercent']),
                                     minHeight: 8,

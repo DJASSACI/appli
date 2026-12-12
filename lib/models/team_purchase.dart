@@ -29,6 +29,7 @@ class TeamPurchase {
   final int? promotionId;
   final int? creatorId;
   final int? beneficiaryId;
+  final String? teamName;
   final double targetAmount;
   final double collectedAmount;
   final double remainingAmount;
@@ -47,6 +48,7 @@ class TeamPurchase {
     this.promotionId,
     this.creatorId,
     this.beneficiaryId,
+    this.teamName,
     required this.targetAmount,
     required this.collectedAmount,
     required this.remainingAmount,
@@ -111,6 +113,7 @@ class TeamPurchase {
       promotionId: _toInt(json['promotionId']),
       creatorId: _toInt(json['creatorId']),
       beneficiaryId: _toInt(json['beneficiaryId']),
+      teamName: json['teamName']?.toString(),
       targetAmount: targetAmount,
       collectedAmount: collectedAmount,
       remainingAmount: remainingAmount,

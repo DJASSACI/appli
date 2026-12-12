@@ -1,9 +1,11 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/livraison.dart';
 import '../services/api_service.dart';
+import '../services/livraison_location_socket.dart';
 
 class SellerLivraisonDetailScreen extends StatefulWidget {
   final String id;
@@ -23,11 +25,29 @@ class _SellerLivraisonDetailScreenState extends State<SellerLivraisonDetailScree
   String? _code;
   String? _codeExpiresAt;
   String? _codeError;
+  bool _isActionLoading = false;
+  final LivraisonLocationSocket _locSocket = LivraisonLocationSocket();
 
   @override
   void initState() {
     super.initState();
     _load();
+    _initFeeSocket();
+  }
+
+  @override
+  void dispose() {
+    _locSocket.dispose();
+    super.dispose();
+  }
+
+  // Actualisation automatique sur evenements Socket.IO de negociation des frais.
+  Future<void> _initFeeSocket() async {
+    _locSocket.onFeeEvent = (_) {
+      if (!mounted || _isLoading || _isActionLoading) return;
+      _load();
+    };
+    await _locSocket.connect(widget.id);
   }
 
   Future<void> _load() async {
@@ -113,6 +133,85 @@ class _SellerLivraisonDetailScreenState extends State<SellerLivraisonDetailScree
     }
   }
 
+  Future<void> _feeResponse(String decision) async {
+    if (_isActionLoading) return;
+    setState(() => _isActionLoading = true);
+    try {
+      final response = await ApiService.instance.put('/api/livraisons/${widget.id}/fee-response', data: {'decision': decision});
+      if (!mounted) return;
+      final data = response.data;
+      final msg = (data is Map && data['success'] == true)
+          ? (decision == 'accept' ? 'Frais acceptés' : 'Proposition refusée')
+          : ((data is Map && data['error'] != null) ? data['error'].toString() : 'Réponse impossible.');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      await _load();
+    } on DioException catch (e) {
+      if (!mounted) return;
+      final data = e.response?.data;
+      final msg = (data is Map && data['error'] != null) ? data['error'].toString() : 'Impossible de contacter le serveur.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      await _load();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Impossible de contacter le serveur. Vérifiez votre connexion.')));
+        await _load();
+      }
+    } finally {
+      if (mounted) setState(() => _isActionLoading = false);
+    }
+  }
+
+  Future<void> _sellerFeeProposal() async {
+    if (_isActionLoading) return;
+    final controller = TextEditingController();
+    final amount = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Fixer le montant'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Montant (FCFA)'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Annuler')),
+          ElevatedButton(
+            onPressed: () {
+              final v = int.tryParse(controller.text.trim());
+              if (v != null && v > 0) Navigator.of(ctx).pop(v);
+            },
+            child: const Text('Envoyer'),
+          ),
+        ],
+      ),
+    );
+    if (amount == null || !mounted) return;
+    setState(() => _isActionLoading = true);
+    try {
+      final response = await ApiService.instance.post('/api/livraisons/${widget.id}/seller-fee-proposal', data: {'amount': amount});
+      if (!mounted) return;
+      final data = response.data;
+      final msg = (data is Map && data['success'] == true)
+          ? 'Montant de $amount FCFA envoyé au livreur'
+          : ((data is Map && data['error'] != null) ? data['error'].toString() : 'Envoi impossible.');
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      await _load();
+    } on DioException catch (e) {
+      if (!mounted) return;
+      final data = e.response?.data;
+      final msg = (data is Map && data['error'] != null) ? data['error'].toString() : 'Impossible de contacter le serveur.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      await _load();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Impossible de contacter le serveur. Vérifiez votre connexion.')));
+        await _load();
+      }
+    } finally {
+      if (mounted) setState(() => _isActionLoading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -144,6 +243,70 @@ class _SellerLivraisonDetailScreenState extends State<SellerLivraisonDetailScree
                             _LivreurCard(
                               livraison: _livraison!,
                               onCall: () => _callPhone(_livraison!.livreurPhone, missingMsg: 'Numéro du livreur indisponible'),
+                            ),
+                          ],
+                          if (_isActionLoading) ...[
+                            const SizedBox(height: 16),
+                            const Center(child: CircularProgressIndicator(color: _orange)),
+                          ],
+                          if (!_isActionLoading && _livraison!.status == 'attribuee' && _livraison!.feeProposalStatus == 'pending') ...[
+                            const SizedBox(height: 16),
+                            Card(
+                              color: const Color(0xFFFFF3E6),
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Le livreur propose ${_livraison!.proposedFee ?? _livraison!.deliveryFee ?? ''} FCFA', style: const TextStyle(fontWeight: FontWeight.bold, color: _dark)),
+                                    const SizedBox(height: 4),
+                                    Text('Proposition ${_livraison!.feeProposalCount ?? 1}/2', style: const TextStyle(color: _dark)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            ElevatedButton(onPressed: () => _feeResponse('accept'), style: ElevatedButton.styleFrom(backgroundColor: _orange, foregroundColor: Colors.white, minimumSize: const Size(double.infinity, 48)), child: const Text('Accepter les frais')),
+                            const SizedBox(height: 8),
+                            ElevatedButton(onPressed: () => _feeResponse('reject'), style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white, minimumSize: const Size(double.infinity, 48)), child: const Text('Refuser')),
+                          ],
+                          if (!_isActionLoading && _livraison!.status == 'attribuee' && _livraison!.feeProposalStatus == 'awaiting_seller') ...[
+                            const SizedBox(height: 16),
+                            Card(
+                              color: const Color(0xFFFFF3E6),
+                              child: const Padding(
+                                padding: EdgeInsets.all(12),
+                                child: Text('Le montant proposé par le livreur a été refusé deux fois. Vous pouvez maintenant indiquer le montant que vous souhaitez payer pour cette livraison. Le livreur devra accepter votre proposition pour poursuivre la livraison.', style: TextStyle(color: _dark)),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            ElevatedButton(onPressed: _sellerFeeProposal, style: ElevatedButton.styleFrom(backgroundColor: _orange, foregroundColor: Colors.white, minimumSize: const Size(double.infinity, 48)), child: const Text('Fixer mon montant')),
+                          ],
+                          if (!_isActionLoading && _livraison!.status == 'attribuee' && _livraison!.feeProposalStatus == 'pending_seller_response') ...[
+                            const SizedBox(height: 16),
+                            Card(
+                              color: const Color(0xFFFFF3E6),
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Vous avez proposé ${_livraison!.sellerProposedFee ?? ''} FCFA', style: const TextStyle(fontWeight: FontWeight.bold, color: _dark)),
+                                    const SizedBox(height: 4),
+                                    const Text('En attente de la réponse du livreur', style: TextStyle(color: _dark)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (!_isActionLoading && _livraison!.status == 'attribuee' && _livraison!.feeProposalStatus == 'accepted') ...[
+                            const SizedBox(height: 16),
+                            Card(
+                              color: const Color(0xFFE8F5E9),
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Text('Frais acceptés: ${_livraison!.deliveryFee ?? _livraison!.proposedFee ?? _livraison!.sellerProposedFee ?? ''} FCFA', style: const TextStyle(fontWeight: FontWeight.bold, color: _dark)),
+                              ),
                             ),
                           ],
                           const SizedBox(height: 16),

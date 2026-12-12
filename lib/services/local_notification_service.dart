@@ -100,6 +100,7 @@ class LocalNotificationService {
           channelDescription: 'Channel for Djassaci app notifications',
           importance: Importance.high,
           priority: Priority.high,
+          styleInformation: BigTextStyleInformation('Découvrez nos produits et contactez facilement les vendeurs.'),
         ),
         iOS: DarwinNotificationDetails(),
       ),

@@ -35,6 +35,13 @@ class LivraisonLocationSocket {
   void Function()? onConnected;
   void Function()? onDisconnected;
 
+  /// Événements de négociation des frais émis globalement par le serveur
+  /// (livraison_fee_proposed, livraison_fee_accepted, livraison_fee_rejected,
+  /// livraison_fee_awaiting_seller, livraison_seller_fee_proposed) et de
+  /// libération de mission (livraison_available), filtrés sur la livraison
+  /// suivie : simple signal de rechargement pour l'écran ouvert.
+  void Function(String livraisonId)? onFeeEvent;
+
   bool get isConnected => _socket?.connected == true;
 
   Future<String?> _readJwt() async {
@@ -95,6 +102,20 @@ class LivraisonLocationSocket {
         ));
       } catch (_) {}
     });
+    void onFeeEventSignal(dynamic data) {
+      try {
+        final m = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+        if (m['livraisonId']?.toString() != livraisonId) return;
+        onFeeEvent?.call(livraisonId);
+      } catch (_) {}
+    }
+
+    _socket!.on('livraison_fee_proposed', onFeeEventSignal);
+    _socket!.on('livraison_fee_accepted', onFeeEventSignal);
+    _socket!.on('livraison_fee_rejected', onFeeEventSignal);
+    _socket!.on('livraison_fee_awaiting_seller', onFeeEventSignal);
+    _socket!.on('livraison_seller_fee_proposed', onFeeEventSignal);
+    _socket!.on('livraison_available', onFeeEventSignal);
     _socket!.onDisconnect((_) => onDisconnected?.call());
     _socket!.connect();
     return true;

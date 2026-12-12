@@ -1,12 +1,16 @@
 // lib/screens/team_chat_screen.dart
 // F6-E: Team chat screen (additive). Independent from 1-to-1 ChatScreen.
 import 'package:dio/dio.dart';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../models/team_message.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
+import '../services/cloudinary_storage_service.dart';
 import '../services/team_chat_service.dart';
 import '../widgets/back_arrow.dart';
 
@@ -167,6 +171,46 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
     } finally {
       if (mounted) setState(() => _isSending = false);
     }
+  }
+
+  Future<void> _pickAndSendImage() async {
+    if (_readOnly || _isSending) return;
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1920, imageQuality: 85);
+    if (picked == null) return;
+    setState(() => _isSending = true);
+    try {
+      final url = await CloudinaryStorageService().uploadTeamChatImage(File(picked.path));
+      final text = _controller.text.trim();
+      final response = await ApiService.instance.sendTeamMessage(widget.teamId, text, imageUrl: url);
+      if (!mounted) return;
+      if (response.statusCode == 201) {
+        final data = response.data;
+        final raw = (data is Map && data['data'] is Map) ? data['data'] as Map : null;
+        if (raw != null) {
+          final msg = TeamMessage.fromJson(Map<String, dynamic>.from(raw));
+          if (_seenIds.add(msg.id)) {
+            setState(() => _messages.add(msg));
+            _scrollToBottom();
+          }
+        }
+        _controller.clear();
+      } else {
+        _showSnack('Échec de l\'envoi.', isError: true);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack('Erreur: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _isSending = false);
+    }
+  }
+
+  void _openImage(String url) {
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(child: InteractiveViewer(child: Image.network(url))),
+    );
   }
 
   bool _handleSendError(Object e) {
@@ -347,9 +391,28 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
                     : ListView.builder(
                         controller: _scrollController,
                         padding: const EdgeInsets.all(16),
-                        itemCount: _messages.length,
+                        itemCount: _messages.length + 1,
                         itemBuilder: (context, index) {
-                          final m = _messages[index];
+                          if (index == 0) {
+                            final name = (widget.teamTitle != null && widget.teamTitle!.trim().isNotEmpty)
+                                ? widget.teamTitle!.trim()
+                                : 'Équipe #${widget.teamId}';
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: _orangePrimary.withValues(alpha: 0.08),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  'Bienvenue dans l\'équipe $name ! Vous pouvez échanger ici avec les membres de votre équipe.',
+                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            );
+                          }
+                          final m = _messages[index - 1];
                           final me = _currentUserId != null && m.isSentBy(_currentUserId!);
                           final bubbleColor = me ? _orangePrimary : _white;
                           final bubbleBorder = me ? Colors.transparent : _borderSoft;
@@ -376,29 +439,44 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
                                 children: [
                                   if (!me)
                                     Padding(
-                                      padding: const EdgeInsets.only(bottom: 2),
+                                      padding: const EdgeInsets.only(bottom: 4),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Container(
-                                            width: 18,
-                                            height: 18,
-                                            decoration: BoxDecoration(
-                                              color: _orangePrimary.withValues(alpha: 0.12),
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: const Icon(Icons.person, size: 12, color: _orangePrimary),
+                                          CircleAvatar(
+                                            radius: 12,
+                                            backgroundImage: (m.senderAvatarUrl != null && m.senderAvatarUrl!.isNotEmpty)
+                                                ? NetworkImage(m.senderAvatarUrl!)
+                                                : null,
+                                            child: (m.senderAvatarUrl == null || m.senderAvatarUrl!.isEmpty)
+                                                ? Text(
+                                                    ((m.senderPrenom ?? '').isNotEmpty ? m.senderPrenom![0] : '') +
+                                                        ((m.senderNom ?? '').isNotEmpty ? m.senderNom![0] : ''),
+                                                    style: const TextStyle(fontSize: 10),
+                                                  )
+                                                : null,
                                           ),
                                           const SizedBox(width: 6),
                                           Text(
-                                            'Membre #${m.senderId}',
-                                            style: const TextStyle(
-                                              fontSize: 11,
-                                              color: _textMuted,
-                                              fontWeight: FontWeight.w600,
-                                            ),
+                                            (m.senderPrenom != null || m.senderNom != null)
+                                                ? '${m.senderPrenom ?? ''} ${m.senderNom ?? ''}'.trim()
+                                                : 'Membre de l\'équipe',
+                                            style: const TextStyle(fontSize: 11, color: _textMuted, fontWeight: FontWeight.w600),
                                           ),
                                         ],
+                                      ),
+                                    ),
+                                  if (m.imageUrl != null && m.imageUrl!.isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 6),
+                                      child: GestureDetector(
+                                        onTap: () => _openImage(m.imageUrl!),
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(12),
+                                          child: Image.network(m.imageUrl!, width: 200, fit: BoxFit.cover,
+                                            errorBuilder: (_, __, ___) => const Icon(Icons.broken_image),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   Text(
@@ -434,6 +512,10 @@ class _TeamChatScreenState extends State<TeamChatScreen> {
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
               child: Row(
                 children: [
+                  IconButton(
+                    icon: const Icon(Icons.photo_library_outlined),
+                    onPressed: (_readOnly || _isSending) ? null : _pickAndSendImage,
+                  ),
                   Expanded(
                     child: TextField(
                       controller: _controller,

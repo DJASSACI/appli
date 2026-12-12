@@ -42,6 +42,7 @@ import '../screens/seller_livraisons_screen.dart';
 import '../screens/create_livraison_screen.dart';
 import '../screens/seller_livraison_detail_screen.dart';
 import '../screens/livreur_missions_screen.dart';
+import '../screens/livreur_commissions_screen.dart';
 import '../screens/livreur_history_screen.dart';
 import '../screens/livraison_detail_screen.dart';
 import '../screens/certified_list_screen.dart';
@@ -54,6 +55,8 @@ import '../screens/admin_audit_log_screen.dart';
 import '../screens/admin_team_purchases_screen.dart';
 import '../screens/admin_savings_plans_screen.dart';
 import '../screens/admin_livraisons_screen.dart';
+import '../screens/admin_livreur_commissions_screen.dart';
+import '../screens/admin_notifications_screen.dart';
 import '../screens/my_team_purchases_screen.dart';
 import '../screens/my_savings_plans_screen.dart';
 import '../screens/promotion_screen.dart';
@@ -237,6 +240,10 @@ GoRoute(
       builder: (context, state) => const LivreurHistoryScreen(),
     ),
     GoRoute(
+      path: '/livreur/commissions',
+      builder: (context, state) => const LivreurCommissionsScreen(),
+    ),
+    GoRoute(
       path: '/livreur-registration',
       builder: (context, state) => const LivreurRegistrationScreen(),
     ),
@@ -279,6 +286,14 @@ GoRoute(
     GoRoute(
       path: '/admin/livraisons',
       builder: (context, state) => const AdminLivraisonsScreen(),
+    ),
+    GoRoute(
+      path: '/admin/livreur-commissions',
+      builder: (context, state) => const AdminLivreurCommissionsScreen(),
+    ),
+    GoRoute(
+      path: '/admin/notifications',
+      builder: (context, state) => const AdminNotificationsScreen(),
     ),
     GoRoute(
       path: '/my-team-purchases',

@@ -127,8 +127,25 @@ class CloudinaryStorageService {
 
       return url;
     } else {
-      print("❌ Erreur Cloudinary Certification: ${res.body}");
+      print("❌ Erreur Certification Image: ${res.body}");
       throw Exception("Upload failed: ${response.statusCode}");
     }
+  }
+
+  Future<String> uploadTeamChatImage(File imageFile) async {
+    final url = Uri.parse("https://api.cloudinary.com/v1_1/drnoh6zfx/image/upload");
+    final request = http.MultipartRequest("POST", url);
+    request.fields['upload_preset'] = "djassa_preset";
+    request.fields['folder'] = "team_chat";
+    request.files.add(await http.MultipartFile.fromPath('file', imageFile.path));
+    final response = await request.send();
+    final res = await http.Response.fromStream(response);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      final data = jsonDecode(res.body);
+      final u = data["secure_url"];
+      if (u == null) throw Exception("Cloudinary returned null URL");
+      return u as String;
+    }
+    throw Exception("Upload failed: ${response.statusCode}");
   }
 }

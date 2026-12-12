@@ -6,8 +6,10 @@ import 'package:dio/dio.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:provider/provider.dart';
 
 import '../models/livraison.dart';
+import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../services/livraison_location_socket.dart';
 
@@ -104,6 +106,10 @@ class _LivraisonDetailScreenState extends State<LivraisonDetailScreen> {
         _liveLon = u.longitude;
         _liveRecordedAt = u.recordedAt;
       });
+    };
+    _locSocket.onFeeEvent = (_) {
+      if (!mounted || _isLoading || _isActionLoading) return;
+      _load();
     };
     await _locSocket.connect(widget.id);
     // Fallback HTTP: dernière position connue.
@@ -271,7 +277,7 @@ class _LivraisonDetailScreenState extends State<LivraisonDetailScreen> {
     if (code == null || code.length != 6) return;
     setState(() => _isActionLoading = true);
     try {
-      await ApiService.instance.put('/api/livraisons/${widget.id}/confirm-delivery', data: {'code': code});
+      await ApiService.instance.post('/api/livraisons/${widget.id}/confirm-delivery', data: {'code': code});
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Livraison confirmée')));
       await _load();
@@ -300,8 +306,11 @@ class _LivraisonDetailScreenState extends State<LivraisonDetailScreen> {
       final msg = (data is Map && data['error'] != null) ? data['error'].toString() : 'Impossible de contacter le serveur.';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
       await _load();
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erreur: $e')));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Impossible de contacter le serveur. Vérifiez votre connexion.')));
+        await _load();
+      }
     } finally {
       if (mounted) setState(() => _isActionLoading = false);
     }
@@ -348,8 +357,11 @@ class _LivraisonDetailScreenState extends State<LivraisonDetailScreen> {
       final msg = (data is Map && data['error'] != null) ? data['error'].toString() : 'Impossible de contacter le serveur.';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
       await _load();
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erreur: $e')));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Impossible de contacter le serveur. Vérifiez votre connexion.')));
+        await _load();
+      }
     } finally {
       if (mounted) setState(() => _isActionLoading = false);
     }
@@ -357,6 +369,9 @@ class _LivraisonDetailScreenState extends State<LivraisonDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final currentUserId = Provider.of<AuthProvider>(context, listen: false).user?.id.toString();
+    final isSeller = _livraison != null && currentUserId != null && _livraison!.sellerId != null && currentUserId == _livraison!.sellerId;
+    final isAssignedLivreur = _livraison != null && currentUserId != null && _livraison!.assignedLivreurId != null && currentUserId == _livraison!.assignedLivreurId;
     return Scaffold(
       backgroundColor: _background,
       appBar: AppBar(
@@ -406,7 +421,7 @@ class _LivraisonDetailScreenState extends State<LivraisonDetailScreen> {
                           _HistorySection(raw: _raw),
                           const SizedBox(height: 16),
                           if (_isActionLoading) const Center(child: CircularProgressIndicator(color: _orange)),
-                          if (!_isActionLoading && _livraison!.status == 'attribuee' && _livraison!.feeProposalStatus == 'pending') ...[
+                          if (!_isActionLoading && _livraison!.status == 'attribuee' && isSeller && _livraison!.feeProposalStatus == 'pending') ...[
                             Card(
                               color: const Color(0xFFFFF3E6),
                               child: Padding(
@@ -427,7 +442,7 @@ class _LivraisonDetailScreenState extends State<LivraisonDetailScreen> {
                             ElevatedButton(onPressed: () => _feeResponse('reject'), style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: _white, minimumSize: const Size(double.infinity, 48)), child: const Text('Refuser')),
                             const SizedBox(height: 8),
                           ],
-                          if (!_isActionLoading && _livraison!.status == 'attribuee' && _livraison!.feeProposalStatus == 'awaiting_seller') ...[
+                          if (!_isActionLoading && _livraison!.status == 'attribuee' && isSeller && _livraison!.feeProposalStatus == 'awaiting_seller') ...[
                             Card(
                               color: const Color(0xFFFFF3E6),
                               child: const Padding(
@@ -439,7 +454,7 @@ class _LivraisonDetailScreenState extends State<LivraisonDetailScreen> {
                             ElevatedButton(onPressed: _sellerFeeProposal, style: ElevatedButton.styleFrom(backgroundColor: _orange, foregroundColor: _white, minimumSize: const Size(double.infinity, 48)), child: const Text('Fixer mon montant')),
                             const SizedBox(height: 8),
                           ],
-                          if (!_isActionLoading && _livraison!.status == 'attribuee' && _livraison!.feeProposalStatus == 'pending_seller_response') ...[
+                          if (!_isActionLoading && _livraison!.status == 'attribuee' && isSeller && _livraison!.feeProposalStatus == 'pending_seller_response') ...[
                             Card(
                               color: const Color(0xFFFFF3E6),
                               child: Padding(
@@ -456,7 +471,7 @@ class _LivraisonDetailScreenState extends State<LivraisonDetailScreen> {
                             ),
                             const SizedBox(height: 8),
                           ],
-                          if (!_isActionLoading && _livraison!.status == 'attribuee' && _livraison!.feeProposalStatus == 'accepted') ...[
+                          if (!_isActionLoading && _livraison!.status == 'attribuee' && isSeller && _livraison!.feeProposalStatus == 'accepted') ...[
                             Card(
                               color: const Color(0xFFE8F5E9),
                               child: Padding(
@@ -467,16 +482,19 @@ class _LivraisonDetailScreenState extends State<LivraisonDetailScreen> {
                             const SizedBox(height: 8),
                           ],
                           if (!_isActionLoading && _livraison!.status == 'attribuee' && _livraison!.deliveryFeeStatus != 'a_calculer') ...[
-                            ElevatedButton(onPressed: _pickup, style: ElevatedButton.styleFrom(backgroundColor: _orange, foregroundColor: _white, minimumSize: const Size(double.infinity, 48)), child: const Text('Colis récupéré')),
-                            const SizedBox(height: 8),
+                            if (isAssignedLivreur) ...[
+                              ElevatedButton(onPressed: _pickup, style: ElevatedButton.styleFrom(backgroundColor: _orange, foregroundColor: _white, minimumSize: const Size(double.infinity, 48)), child: const Text('Colis récupéré')),
+                              const SizedBox(height: 8),
+                            ],
                             ElevatedButton(onPressed: _cancel, style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: _white, minimumSize: const Size(double.infinity, 48)), child: const Text('Annuler')),
+                            const SizedBox(height: 8),
                           ],
-                          if (!_isActionLoading && _livraison!.status == 'recuperee') ...[
+                          if (!_isActionLoading && isAssignedLivreur && _livraison!.status == 'recuperee') ...[
                             ElevatedButton(onPressed: _inProgress, style: ElevatedButton.styleFrom(backgroundColor: _orange, foregroundColor: _white, minimumSize: const Size(double.infinity, 48)), child: const Text('Commencer la livraison')),
                             const SizedBox(height: 8),
                             ElevatedButton(onPressed: _confirmDelivery, style: ElevatedButton.styleFrom(backgroundColor: _orange, foregroundColor: _white, minimumSize: const Size(double.infinity, 48)), child: const Text('Confirmer la réception')),
                           ],
-                          if (!_isActionLoading && _livraison!.status == 'en_cours')
+                          if (!_isActionLoading && isAssignedLivreur && _livraison!.status == 'en_cours')
                             ElevatedButton(onPressed: _confirmDelivery, style: ElevatedButton.styleFrom(backgroundColor: _orange, foregroundColor: _white, minimumSize: const Size(double.infinity, 48)), child: const Text('Confirmer la réception')),
           const SizedBox(height: 24),
                         ],

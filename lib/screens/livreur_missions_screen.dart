@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:dio/dio.dart';
@@ -40,7 +42,7 @@ class LivreurMissionsScreen extends StatefulWidget {
   State<LivreurMissionsScreen> createState() => _LivreurMissionsScreenState();
 }
 
-class _LivreurMissionsScreenState extends State<LivreurMissionsScreen> {
+class _LivreurMissionsScreenState extends State<LivreurMissionsScreen> with WidgetsBindingObserver {
   static const Color _orange = Color(0xFFF47721);
   static const Color _orangeSecondary = Color(0xFFFFB15C);
   static const Color _background = Color(0xFFF8F7F5);
@@ -56,16 +58,58 @@ class _LivreurMissionsScreenState extends State<LivreurMissionsScreen> {
   String? _proposingId;
   String? _trackMsg;
 
+  // Actualisation automatique (Phase 2)
+  static const Duration _autoRefreshInterval = Duration(seconds: 15);
+  Timer? _refreshTimer;
+  bool _appResumed = true;
+  bool _hasLoaded = false;
+  bool _loadInFlight = false;
+  Future<void>? _loadFuture;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
+    _startAutoRefresh();
   }
 
   @override
   void dispose() {
+    _stopAutoRefresh();
+    WidgetsBinding.instance.removeObserver(this);
     LivraisonTrackingService.instance.stop();
     super.dispose();
+  }
+
+  void _startAutoRefresh() {
+    _refreshTimer ??= Timer.periodic(_autoRefreshInterval, (_) => _onAutoRefreshTick());
+  }
+
+  void _stopAutoRefresh() {
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+  }
+
+  void _onAutoRefreshTick() {
+    if (!mounted || !_appResumed) return;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return;
+    _load(silent: true);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _appResumed = true;
+      _startAutoRefresh();
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
+        _load(silent: true);
+      }
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden || state == AppLifecycleState.detached) {
+      _appResumed = false;
+      _stopAutoRefresh();
+    }
   }
 
   String _trackLabel(LivraisonTrackingStatus s) {
@@ -100,11 +144,41 @@ class _LivreurMissionsScreenState extends State<LivreurMissionsScreen> {
     LivraisonTrackingService.instance.start(active.first.id);
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  /// Chargement des missions.
+  ///
+  /// - [silent] = false : chargement initial / bouton « Actualiser »
+  ///   (indicateur plein écran, écran d'erreur si échec).
+  /// - [silent] = true : actualisation automatique / post-action
+  ///   (aucun masquage de l'écran ; en cas d'échec on conserve la liste
+  ///   déjà chargée, le prochain tick réessaiera).
+  ///
+  /// Anti-doublon : une actualisation silencieuse est ignorée si un
+  /// chargement est déjà en cours ; un chargement explicite attend la
+  /// requête en cours puis relance pour garantir des données fraîches.
+  Future<void> _load({bool silent = false}) async {
+    if (_loadInFlight) {
+      if (silent) return;
+      final pending = _loadFuture;
+      if (pending != null) {
+        try {
+          await pending;
+        } catch (_) {}
+      }
+      if (!mounted) return;
+    }
+    final future = _doLoad(silent: silent);
+    _loadFuture = future;
+    await future;
+  }
+
+  Future<void> _doLoad({required bool silent}) async {
+    _loadInFlight = true;
+    if (!silent) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
     try {
       final response = await ApiService.instance.getLivreurMissions();
       if (!mounted) return;
@@ -113,10 +187,12 @@ class _LivreurMissionsScreenState extends State<LivreurMissionsScreen> {
         setState(() {
           _missions = list.map((e) => Livraison.fromJson(Map<String, dynamic>.from(e))).toList();
           _isLoading = false;
+          _error = null;
+          _hasLoaded = true;
         });
         _syncAvailability();
         _updateTracking();
-      } else {
+      } else if (!silent || !_hasLoaded) {
         setState(() {
           _error = 'Erreur serveur';
           _isLoading = false;
@@ -124,10 +200,16 @@ class _LivreurMissionsScreenState extends State<LivreurMissionsScreen> {
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _error = 'Erreur réseau';
-        _isLoading = false;
-      });
+      if (!silent || !_hasLoaded) {
+        setState(() {
+          _error = 'Erreur réseau';
+          _isLoading = false;
+        });
+      }
+      // Silencieux après un premier chargement réussi : on conserve la
+      // liste actuelle plutôt que de vider l'écran sur un échec transitoire.
+    } finally {
+      _loadInFlight = false;
     }
   }
 
@@ -167,18 +249,19 @@ class _LivreurMissionsScreenState extends State<LivreurMissionsScreen> {
       if (!mounted) return;
       if (response.statusCode == 200) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mission acceptée avec succès')));
-        await _load();
+        await _load(silent: true);
       } else {
         _handleAcceptError(response.statusCode);
-        await _load();
+        await _load(silent: true);
       }
     } on DioException catch (e) {
       if (!mounted) return;
       _handleAcceptError(e.response?.statusCode);
-      await _load();
+      await _load(silent: true);
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Impossible de contacter le serveur. Vérifiez votre connexion.')));
+      await _load(silent: true);
     } finally {
       if (mounted) setState(() => _acceptingId = null);
     }
@@ -188,7 +271,7 @@ class _LivreurMissionsScreenState extends State<LivreurMissionsScreen> {
     final String msg;
     switch (status) {
       case 409:
-        msg = 'Cette mission a déjà été attribuée à un autre livreur.';
+        msg = 'Cette livraison a déjà été attribuée à un autre livreur.';
         break;
       case 403:
         msg = 'Vous n\'êtes pas autorisé à accepter cette mission.';
@@ -241,13 +324,13 @@ class _LivreurMissionsScreenState extends State<LivreurMissionsScreen> {
         final msg = (data is Map && data['error'] != null) ? data['error'].toString() : 'Envoi impossible.';
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
       }
-      await _load();
+      await _load(silent: true);
     } on DioException catch (e) {
       if (!mounted) return;
       final data = e.response?.data;
       final msg = (data is Map && data['error'] != null) ? data['error'].toString() : 'Impossible de contacter le serveur.';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-      await _load();
+      await _load(silent: true);
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Impossible de contacter le serveur.')));
@@ -267,13 +350,13 @@ class _LivreurMissionsScreenState extends State<LivreurMissionsScreen> {
           ? (decision == 'accept' ? 'Frais acceptés' : 'Montant refusé, mission libérée')
           : ((data is Map && data['error'] != null) ? data['error'].toString() : 'Réponse impossible.');
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-      await _load();
+      await _load(silent: true);
     } on DioException catch (e) {
       if (!mounted) return;
       final data = e.response?.data;
       final msg = (data is Map && data['error'] != null) ? data['error'].toString() : 'Impossible de contacter le serveur.';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-      await _load();
+      await _load(silent: true);
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Impossible de contacter le serveur.')));
@@ -283,20 +366,35 @@ class _LivreurMissionsScreenState extends State<LivreurMissionsScreen> {
   }
 
   Future<void> _openMaps(double? lat, double? lon, {String? address}) async {
-    Uri uri;
     if (lat != null && lon != null) {
-      uri = Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$lat,$lon');
-    } else if (address != null && address.trim().isNotEmpty) {
-      uri = Uri.parse('https://www.google.com/maps/dir/?api=1&destination=${Uri.encodeComponent(address.trim())}');
-    } else {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Adresse de destination indisponible')));
+      // 1) Intent geo: ouvre directement l'application de cartes native.
+      // canLaunchUrl n'est volontairement pas utilise en garde: sans
+      // declaration <queries> complete il peut repondre false a tort.
+      try {
+        if (await launchUrl(Uri.parse('geo:$lat,$lon?q=$lat,$lon'), mode: LaunchMode.externalApplication)) return;
+      } catch (_) {
+        // Repli HTTPS ci-dessous.
+      }
+      // 2) Repli sur Google Maps dans le navigateur.
+      try {
+        if (await launchUrl(Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$lat,$lon'), mode: LaunchMode.externalApplication)) return;
+      } catch (_) {
+        // Echec confirme ci-dessous.
+      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Impossible d\'ouvrir la navigation')));
       return;
     }
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } else {
+    if (address != null && address.trim().isNotEmpty) {
+      final uri = Uri.parse('https://www.google.com/maps/dir/?api=1&destination=${Uri.encodeComponent(address.trim())}');
+      try {
+        if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+      } catch (_) {
+        // Echec confirme ci-dessous.
+      }
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Impossible d\'ouvrir la navigation')));
+      return;
     }
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Adresse de destination indisponible')));
   }
 
   Future<void> _callPhone(String? phone, {required String role}) async {
@@ -336,6 +434,11 @@ class _LivreurMissionsScreenState extends State<LivreurMissionsScreen> {
         title: const Text('Espace livreur', style: TextStyle(fontWeight: FontWeight.w700)),
         actions: [
           TextButton.icon(
+            onPressed: () => context.push('/livreur/commissions'),
+            icon: const Icon(Icons.payments_outlined, color: _orange),
+            label: const Text('Mes commissions', style: TextStyle(color: _orange, fontWeight: FontWeight.w600)),
+          ),
+          TextButton.icon(
             onPressed: () => context.push('/livreur/history'),
             icon: const Icon(Icons.history, color: _orange),
             label: const Text('Mon historique', style: TextStyle(color: _orange, fontWeight: FontWeight.w600)),
@@ -347,7 +450,7 @@ class _LivreurMissionsScreenState extends State<LivreurMissionsScreen> {
           : _error != null
               ? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Text(_error!), const SizedBox(height: 12), ElevatedButton(onPressed: _load, style: ElevatedButton.styleFrom(backgroundColor: _orange), child: const Text('Actualiser'))]))
               : RefreshIndicator(
-                  onRefresh: _load,
+                  onRefresh: () => _load(silent: true),
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [

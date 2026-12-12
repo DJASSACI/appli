@@ -163,22 +163,23 @@ void main() async {
     final String title = message.notification?.title ?? 'Nouvelle notification';
     final String body = message.notification?.body ?? '';
     
-    await flutterLocalNotificationsPlugin.show(
-      message.hashCode,
-      title,
-      body,
-      const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'djassaci_channel',
-          'Djassaci Notifications',
-          channelDescription: 'Channel for Djassaci app notifications',
-          importance: Importance.high,
-          priority: Priority.high,
-        ),
-        iOS: DarwinNotificationDetails(),
-      ),
-      payload: jsonEncode(message.data),
-    );
+     await flutterLocalNotificationsPlugin.show(
+       message.hashCode,
+       title,
+       body,
+       NotificationDetails(
+         android: AndroidNotificationDetails(
+           'djassaci_channel',
+           'Djassaci Notifications',
+           channelDescription: 'Channel for Djassaci app notifications',
+           importance: Importance.high,
+           priority: Priority.high,
+           styleInformation: BigTextStyleInformation(body),
+         ),
+         iOS: DarwinNotificationDetails(),
+       ),
+       payload: jsonEncode(message.data),
+     );
   });
 
   // Renouvellement token FCM -> sync backend si authentifié (non bloquant)

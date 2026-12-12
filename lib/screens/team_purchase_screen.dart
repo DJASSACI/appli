@@ -652,6 +652,57 @@ class _TeamPurchaseScreenState extends State<TeamPurchaseScreen> {
     );
   }
 
+  Future<void> _renameTeam(TeamPurchase team) async {
+    final controller = TextEditingController(text: team.teamName ?? '');
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Modifier le nom'),
+        content: TextField(controller: controller, maxLength: 40, decoration: const InputDecoration(hintText: 'Nom de l\'équipe')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+          TextButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+    if (result == null || result.length < 3) return;
+    try {
+      final response = await ApiService.instance.renameTeam(team.teamId, result);
+      final updated = TeamPurchase.fromApiResponse(response.data);
+      if (mounted) {
+        setState(() => _team = _mergeKeepingKnownComplete(_team, updated.teamId > 0 ? updated : team));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nom mis à jour')));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Erreur: $e')));
+    }
+  }
+
+  Future<void> _removeMember(TeamPurchase team, int memberUserId) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Retirer ce membre ?'),
+        content: const Text('Cette action est irréversible pour les paiements en attente.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Retirer')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final response = await ApiService.instance.removeTeamMember(team.teamId, memberUserId);
+      final updated = TeamPurchase.fromApiResponse(response.data);
+      if (mounted) {
+        setState(() => _team = _mergeKeepingKnownComplete(_team, updated.teamId > 0 ? updated : team));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Membre retiré')));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Refusé: $e')));
+    }
+  }
+
   Widget _buildBody(AuthProvider auth, TeamPurchase? team) {
     if (_isLoading && team == null) {
       return const Center(child: CircularProgressIndicator(color: _orangePrimary));
@@ -977,6 +1028,14 @@ class _TeamPurchaseScreenState extends State<TeamPurchaseScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _row('Participants', '$count / $max (créateur compris)'),
+          if (auth.user != null && team.creatorId != null && auth.user!.id == team.creatorId)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => _renameTeam(team),
+                child: const Text('Modifier le nom'),
+              ),
+            ),
           if (count >= max)
             const Padding(
               padding: EdgeInsets.only(top: 4),
@@ -1018,6 +1077,12 @@ class _TeamPurchaseScreenState extends State<TeamPurchaseScreen> {
                   style: const TextStyle(color: _textMuted),
                 ),
                 isThreeLine: p.joinedAt != null,
+                trailing: (auth.user != null && team.creatorId != null && auth.user!.id == team.creatorId && !isCreator && paid <= 0)
+                    ? IconButton(
+                        icon: const Icon(Icons.person_remove_outlined, color: Colors.red),
+                        onPressed: () => _removeMember(team, p.userId),
+                      )
+                    : null,
               );
             }),
         ],
